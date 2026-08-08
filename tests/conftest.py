@@ -49,10 +49,12 @@ def mock_ollama():
             "message": {"content": "This is a mocked LLM response."}
         }
         mock_embeddings.return_value = {"embedding": [0.1] * 768}
-        
+
         # LanceDB calls ollama.Client.embed under the hood
         mock_client_embed.side_effect = lambda **kwargs: type(
-            "FakeResponse", (), {"embeddings": [[0.1] * 768] * len(kwargs.get("input", [""]))}
+            "FakeResponse",
+            (),
+            {"embeddings": [[0.1] * 768] * len(kwargs.get("input", [""]))},
         )()
 
         yield mock_chat, mock_embeddings
