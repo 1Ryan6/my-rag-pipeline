@@ -16,7 +16,7 @@ class QueryRequest(BaseModel):
     query: str = Field(
         ...,
         description="The user's question to be answered by the RAG system.",
-        example="What are the main math topics covered?",
+        json_schema_extra={"example": "What are the main math topics covered?"},
     )
 
 
@@ -32,7 +32,7 @@ class AnalyzeRequest(BaseModel):
     filename: str = Field(
         ...,
         description="The exact filename of the document to analyze.",
-        example="exam.pdf",
+        json_schema_extra={"example": "exam.pdf"},
     )
     prompt: str = Field(
         "Summarize all main topics, concepts, and problem types covered in this document.",

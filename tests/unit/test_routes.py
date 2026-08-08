@@ -1,5 +1,3 @@
-
-
 def test_upload_no_files(client):
     """Test that the /upload route fails gracefully when no files are provided."""
     response = client.post("/upload")
