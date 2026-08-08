@@ -23,8 +23,18 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "responses>=0.26.2",
     "ruff>=0.16.2",
 ]
 
 [tool.ruff.lint]
 ignore = ["B008", "BLE001", "SIM102", "F841"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: marks tests as integration tests requiring local Ollama daemon (deselect with '-m \"not integration\"')",
+]
