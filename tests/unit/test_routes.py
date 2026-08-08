@@ -1,4 +1,3 @@
-import pytest
 
 
 def test_upload_no_files(client):

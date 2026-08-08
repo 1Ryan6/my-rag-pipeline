@@ -1,39 +1,36 @@
+import os
+import shutil
+import sys
+import tempfile
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
-import sys
-import os
 
 # Add the backend directory to python path so we can import modules natively
 sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../backend"))
 )
 
+# Mock LanceDB directory BEFORE importing app
+temp_dir = tempfile.mkdtemp()
+from core.config import settings
+
+settings.LANCEDB_DIR = temp_dir
+
 from main import app
-import chromadb
-from services import vector_db
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_lancedb():
+    yield
+    shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 @pytest.fixture
 def client():
     """Returns a FastAPI TestClient."""
     return TestClient(app)
-
-
-@pytest.fixture(autouse=True)
-def mock_chroma_ephemeral(monkeypatch):
-    """
-    Automatically mock ChromaDB for all tests to use an ephemeral (RAM-only) client,
-    preventing unit tests from writing to the real 'data/chromadb' directory.
-    """
-    ephemeral_client = chromadb.EphemeralClient()
-    monkeypatch.setattr(vector_db, "client", ephemeral_client)
-
-    # Re-create the collection in the ephemeral client
-    collection = ephemeral_client.get_or_create_collection(name="documents")
-    monkeypatch.setattr(vector_db, "collection", collection)
-
-    yield ephemeral_client
 
 
 @pytest.fixture

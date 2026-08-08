@@ -1,8 +1,9 @@
+import os
+import sys
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
-import sys
-import os
 
 # Add the root directory to python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../")))
@@ -20,7 +21,7 @@ def test_e2e_rag_workflow():
 
     # 1. Upload a Document
     # We patch the PDF extractor so we can pass in a dummy text string instead of a real PDF binary
-    with patch("backend.api.routes.extract_text_from_pdf_bytes") as mock_extract:
+    with patch("api.routes.extract_text_from_pdf_bytes") as mock_extract:
         mock_extract.return_value = (
             "SECRET DOCUMENT: The password to the mainframe is 'OllamaRocks2026'. "
             "The system is guarded by a dragon."
@@ -28,7 +29,7 @@ def test_e2e_rag_workflow():
         files = {"files": ("secret.pdf", b"%PDF-dummy", "application/pdf")}
         upload_resp = client.post("/upload", files=files)
 
-        assert upload_resp.status_code == 200
+        assert upload_resp.status_code == 200, f"Upload failed: {upload_resp.json()}"
         upload_data = upload_resp.json()
         assert len(upload_data["successes"]) == 1
         assert upload_data["total_chunks_added"] > 0
