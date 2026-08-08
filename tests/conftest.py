@@ -42,11 +42,17 @@ def mock_ollama():
     with (
         patch("services.llm.ollama.chat") as mock_chat,
         patch("services.vector_db.ollama.embeddings") as mock_embeddings,
+        patch("ollama.Client.embed") as mock_client_embed,
     ):
         # Configure default mock returns
         mock_chat.return_value = {
             "message": {"content": "This is a mocked LLM response."}
         }
-        mock_embeddings.return_value = {"embedding": [0.1, 0.2, 0.3]}
+        mock_embeddings.return_value = {"embedding": [0.1] * 768}
+        
+        # LanceDB calls ollama.Client.embed under the hood
+        mock_client_embed.side_effect = lambda **kwargs: type(
+            "FakeResponse", (), {"embeddings": [[0.1] * 768] * len(kwargs.get("input", [""]))}
+        )()
 
         yield mock_chat, mock_embeddings
