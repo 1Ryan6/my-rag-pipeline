@@ -1,11 +1,14 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from services.agent import run_parallel_analysis
 from services.document import chunk_text, extract_text_from_pdf_bytes
-from services.llm import analyze_document, generate_response
+from services.llm import analyze_document, classify_query_intent, generate_response
 from services.vector_db import (
     add_documents,
+    delete_documents_by_source,
     get_all_documents_by_source,
+    list_documents,
     search_documents,
 )
 
@@ -22,9 +25,17 @@ class QueryRequest(BaseModel):
 
 class QueryResponse(BaseModel):
     answer: str = Field(..., description="The generated answer from the LLM.")
+    sources: list[str] = Field(
+        ...,
+        description="The unique source document filenames cited in the answer.",
+    )
     context: list[str] = Field(
         ...,
-        description="The context chunks retrieved from ChromaDB that were used to answer the question.",
+        description="The context chunks retrieved from the vector database.",
+    )
+    debug_info: dict = Field(
+        default_factory=dict,
+        description="Optional debugging metrics and metadata returned by the LLM.",
     )
 
 
@@ -48,6 +59,10 @@ class AnalyzeResponse(BaseModel):
     total_chunks_analyzed: int = Field(
         ...,
         description="The total number of chunks stitched together for this analysis.",
+    )
+    parallel_batches_processed: int = Field(
+        ...,
+        description="The total number of parallel batch workers processed.",
     )
 
 
@@ -109,15 +124,70 @@ async def upload_document(files: list[UploadFile] = File(...)):
 @router.post("/query", response_model=QueryResponse)
 async def query_knowledge_base(request: QueryRequest):
     """
-    Queries the RAG system using top-k semantic similarity search.
+    Smart-routed RAG query endpoint.
 
-    Retrieves the most relevant document chunks from ChromaDB and passes them to the LLM to answer the user's question.
+    Runs a pre-flight LLM classification to determine whether the user's prompt
+    requires a targeted Hybrid Search or full-document Analysis. Routes internally
+    to the correct logic path without removing the dedicated /analyze endpoint.
     """
     try:
-        context_docs = search_documents(request.query, n_results=3)
-        context_str = "\n\n".join(context_docs)
-        answer = generate_response(request.query, context_str)
-        return QueryResponse(answer=answer, context=context_docs)
+        # ── PRE-FLIGHT: classify intent ──────────────────────────────────
+        available_files = list_documents()
+        classification = classify_query_intent(request.query, available_files)
+        intent = classification["intent"]
+        target_filename = classification["target_filename"]
+
+        # ── ANALYZE PATH ─────────────────────────────────────────────────
+        if intent == "analyze":
+            # If the model couldn't determine which file but only one exists, use it
+            if not target_filename and len(available_files) == 1:
+                target_filename = available_files[0]
+
+            if not target_filename:
+                # Can't route without a target — ask user to clarify
+                clarification = (
+                    "I can see you'd like a full document analysis, but I couldn't determine "
+                    "which document you're referring to. Please specify the filename. "
+                    f"Available documents: {', '.join(available_files) or 'none'}"
+                )
+                return QueryResponse(
+                    answer=clarification,
+                    sources=[],
+                    context=[],
+                    debug_info={"routing_mode": "analyze_clarification_needed"},
+                )
+
+            chunks = get_all_documents_by_source(target_filename)
+            if not chunks:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Document '{target_filename}' not found in the database.",
+                )
+
+            context_str = "\n\n".join(chunks)
+            analysis, debug_info = analyze_document(request.query, context_str)
+            debug_info["routing_mode"] = "analyze"
+            debug_info["target_filename"] = target_filename
+            debug_info["total_chunks_analyzed"] = len(chunks)
+            return QueryResponse(
+                answer=analysis,
+                sources=[target_filename],
+                context=chunks,
+                debug_info=debug_info,
+            )
+
+        # ── SEARCH PATH (default) ─────────────────────────────────────────
+        context_chunks = search_documents(request.query, n_results=5)
+        answer, sources, debug_info = generate_response(request.query, context_chunks)
+        debug_info["routing_mode"] = "search"
+        return QueryResponse(
+            answer=answer,
+            sources=sources,
+            context=[text for text, _ in context_chunks],
+            debug_info=debug_info,
+        )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -125,23 +195,51 @@ async def query_knowledge_base(request: QueryRequest):
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_knowledge_base(request: AnalyzeRequest):
     """
-    Analyzes an entire document by bypassing semantic search.
+    Analyzes an entire document using a Map-Reduce parallel agent workflow.
 
-    Uses metadata filtering to retrieve all chunks for a specific document, stitching them together to provide full context to the LLM for comprehensive synthesis.
+    Splits the document into chunk batches, spawns parallel sub-agents to analyze each segment,
+    and synthesizes the results into a unified summary.
     """
     try:
-        chunks = get_all_documents_by_source(request.filename)
-        if not chunks:
-            raise HTTPException(status_code=404, detail="File not found in database.")
-
-        context_str = "\n\n".join(chunks)
-        analysis = analyze_document(request.prompt, context_str)
-
+        result = await run_parallel_analysis(request.filename, request.prompt)
         return AnalyzeResponse(
-            filename=request.filename,
-            analysis=analysis,
-            total_chunks_analyzed=len(chunks),
+            filename=result["filename"],
+            analysis=result["analysis"],
+            total_chunks_analyzed=result["total_chunks_analyzed"],
+            parallel_batches_processed=result["parallel_batches_processed"],
         )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/documents", response_model=list[str])
+async def list_all_documents():
+    """
+    Lists all unique source document filenames currently indexed in the vector database.
+    """
+    try:
+        return list_documents()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/documents/{filename}", status_code=200)
+async def delete_document(filename: str):
+    """
+    Deletes all vector chunks associated with the given source filename from the database.
+    """
+    try:
+        count = delete_documents_by_source(filename)
+        if count == 0:
+            raise HTTPException(
+                status_code=404, detail=f"Document '{filename}' not found."
+            )
+        return {
+            "message": f"Successfully deleted '{filename}'.",
+            "chunks_removed": count,
+        }
     except HTTPException:
         raise
     except Exception as e:

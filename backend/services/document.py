@@ -41,7 +41,7 @@ def chunk_text(text: str) -> list[str]:
     if len(buffers) <= 1:
         return buffers
 
-    from backend.services.vector_db import embed_texts
+    from services.vector_db import embed_texts
 
     # Batch embed the buffers using Ollama
     embeddings = embed_texts(buffers)

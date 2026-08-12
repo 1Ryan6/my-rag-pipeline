@@ -58,22 +58,35 @@ def add_documents(texts: list[str], metadatas: list[dict] | None = None):
         table.create_fts_index("text", replace=True)
 
 
-def search_documents(query: str, n_results: int = 3) -> list[str]:
+def search_documents(query: str, n_results: int = 5) -> list[tuple[str, str]]:
     try:
-        # True Hybrid Search (Vector + BM25 Keyword)
         results = (
             table.search(query, query_type="hybrid")
             .limit(n_results)
             .to_pydantic(Document)
         )
-        return [doc.text for doc in results]
+        return [(doc.text, doc.source) for doc in results]
     except Exception:
-        # Fallback to vector search if FTS index hasn't built correctly yet
         results = table.search(query).limit(n_results).to_pydantic(Document)
-        return [doc.text for doc in results]
+        return [(doc.text, doc.source) for doc in results]
 
 
 def get_all_documents_by_source(filename: str) -> list[str]:
     # Query LanceDB with standard SQL where clause
     results = table.search().where(f"source = '{filename}'").to_pydantic(Document)
     return [doc.text for doc in results]
+
+
+def list_documents() -> list[str]:
+    """Returns a sorted list of unique source filenames in the database."""
+    results = table.search().select(["source"]).to_arrow()
+    sources = results["source"].to_pylist()
+    return sorted(set(sources))
+
+
+def delete_documents_by_source(filename: str) -> int:
+    """Deletes all chunks belonging to the given source filename. Returns count deleted."""
+    before = table.count_rows()
+    table.delete(f"source = '{filename}'")
+    after = table.count_rows()
+    return before - after

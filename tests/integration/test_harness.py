@@ -7,7 +7,7 @@ sys.path.insert(
     0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../backend"))
 )
 
-from services.llm import generate_response
+from services.llm import analyze_document, generate_response
 
 
 @pytest.mark.integration
@@ -18,12 +18,12 @@ def test_real_llm_generation():
 
     WARNING: This test will fail if 'ollama' is not running locally with the 'gemma4' model.
     """
-    context = (
-        "The OmniRAG platform is a secure, local knowledge assistant built in 2026."
-    )
+    context_chunks = [
+        ("The OmniRAG platform is a secure, local knowledge assistant built in 2026.", "test_doc.pdf")
+    ]
     query = "When was OmniRAG built?"
 
-    answer = generate_response(query, context)
+    answer, sources, _ = generate_response(query, context_chunks)
 
     assert "2026" in answer
     assert "<scratchpad>" not in answer
@@ -35,10 +35,12 @@ def test_hallucination_refusal():
     Test that the LLM obeys the strict refusal instruction when the context
     has nothing to do with the question.
     """
-    context = "The quick brown fox jumps over the lazy dog."
+    context_chunks = [
+        ("The quick brown fox jumps over the lazy dog.", "test_doc.pdf")
+    ]
     query = "How do you build a rocket engine?"
 
-    answer = generate_response(query, context)
+    answer, sources, _ = generate_response(query, context_chunks)
 
     # The system prompt dictates exactly this response string
     expected_refusal = (
@@ -52,12 +54,10 @@ def test_real_llm_analysis():
     """
     Test the full document analysis endpoint harness.
     """
-    from backend.services.llm import analyze_document
-
     context = "Section 1: The architecture uses FastAPI. Section 2: The frontend uses Streamlit. Section 3: The model is Gemma 4."
     prompt = "What are the three main technical stack components mentioned?"
 
-    analysis = analyze_document(prompt, context)
+    analysis, _ = analyze_document(prompt, context)
 
     assert "FastAPI" in analysis
     assert "Streamlit" in analysis

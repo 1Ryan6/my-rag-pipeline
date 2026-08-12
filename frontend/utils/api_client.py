@@ -1,8 +1,7 @@
-import json
-
 import requests
 
-BASE_URL = "http://localhost:8000"
+API_BASE = "http://localhost:8000"
+BASE_URL = API_BASE
 
 
 def upload_pdfs(files):
@@ -12,48 +11,101 @@ def upload_pdfs(files):
         ("files", (file.name, file.getvalue(), "application/pdf")) for file in files
     ]
     response = requests.post(url, files=files_data)
+    data = response.json()
+    # Surface real failure reasons instead of a raw HTTP error
+    if response.status_code == 400:
+        failures = data.get("failures", [])
+        reasons = "; ".join(f"{f['filename']}: {f['error']}" for f in failures)
+        raise ValueError(reasons or "Upload failed.")
+    response.raise_for_status()
+    return data
+
+
+def list_documents() -> list[str]:
+    """Fetches the list of all indexed document filenames from the backend."""
+    response = requests.get(f"{API_BASE}/documents", timeout=10)
     response.raise_for_status()
     return response.json()
 
 
-def query_rag_stream(question: str):
-    """Query the backend and yield the response stream."""
+def delete_document(filename: str) -> dict:
+    """Deletes a document from the vector database by filename."""
+    response = requests.delete(f"{API_BASE}/documents/{filename}", timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def query_rag(query: str, history: list[dict] | None = None) -> dict:
+    """
+    Sends a query to the RAG backend and returns the full response dict:
+    {"answer": str, "sources": list[str], "context": list[str]}
+    """
     url = f"{BASE_URL}/query"
-    payload = {"query": question}
+    payload = {"query": query, "history": history or []}
+    response = requests.post(url, json=payload, timeout=120)
+    response.raise_for_status()
+    return response.json()
 
-    with requests.post(url, json=payload, stream=True) as response:
-        response.raise_for_status()
 
-        content_type = response.headers.get("Content-Type", "")
+def query_rag_stream(query: str, history: list[dict] | None = None):
+    """
+    Compatibility wrapper that yields the answer text in chunks for st.write_stream.
+    Call query_rag() directly when you need the sources list.
+    """
+    data = query_rag(query, history)
+    answer = data.get("answer", "")
+    chunk_size = 20
+    for i in range(0, len(answer), chunk_size):
+        yield answer[i : i + chunk_size]
 
-        # Handle SSE
-        if "text/event-stream" in content_type:
-            for line in response.iter_lines(decode_unicode=True):
-                if line and line.startswith("data:"):
-                    data_str = line[5:].strip()
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(data_str)
-                        yield data.get(
-                            "response",
-                            data.get(
-                                "content", data.get("chunk", data.get("text", ""))
-                            ),
-                        )
-                    except json.JSONDecodeError:
-                        yield data_str + " "
-        else:
-            # Parse the standard JSON response from the backend
-            full_response = b"".join(response.iter_content(chunk_size=None)).decode(
-                "utf-8"
-            )
-            try:
-                data = json.loads(full_response)
-                answer = data.get("answer", full_response)
-                # Yield in chunks to simulate streaming for st.write_stream
-                chunk_size = 20
-                for i in range(0, len(answer), chunk_size):
-                    yield answer[i : i + chunk_size]
-            except json.JSONDecodeError:
-                yield full_response
+
+def list_chats() -> list[dict]:
+    response = requests.get(f"{API_BASE}/chats", timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def create_chat(title: str = "New Chat") -> dict:
+    response = requests.post(f"{API_BASE}/chats", json={"title": title}, timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def delete_chat(chat_id: str) -> None:
+    response = requests.delete(f"{API_BASE}/chats/{chat_id}", timeout=10)
+    response.raise_for_status()
+
+
+def rename_chat(chat_id: str, title: str) -> None:
+    response = requests.patch(
+        f"{API_BASE}/chats/{chat_id}/rename", json={"title": title}, timeout=10
+    )
+    response.raise_for_status()
+
+
+def get_chat_messages(chat_id: str) -> list[dict]:
+    response = requests.get(f"{API_BASE}/chats/{chat_id}/messages", timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def post_message(chat_id: str, role: str, content: str) -> dict:
+    response = requests.post(
+        f"{API_BASE}/chats/{chat_id}/messages",
+        json={"role": role, "content": content},
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def analyze_document(
+    filename: str,
+    prompt: str = "Summarize all main topics, concepts, and problem types covered in this document.",
+) -> dict:
+    """Triggers the Map-Reduce parallel agent analysis for a document."""
+    url = f"{BASE_URL}/analyze"
+    payload = {"filename": filename, "prompt": prompt}
+    response = requests.post(url, json=payload, timeout=300)
+    response.raise_for_status()
+    return response.json()

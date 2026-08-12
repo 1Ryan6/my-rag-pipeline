@@ -1,0 +1,22 @@
+# Backend Core
+fastapi
+uvicorn
+python-multipart
+
+# Document Processing & Chunking
+marker-pdf
+langchain
+langchain-text-splitters
+
+# Vector Database & Embeddings
+chromadb
+sentence-transformers
+
+# Local LLM Generation (with MPS support)
+torch
+transformers
+accelerate
+
+# Frontend
+streamlit
+requests
