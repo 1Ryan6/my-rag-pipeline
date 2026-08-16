@@ -5,7 +5,7 @@ from components.uploader import render_uploader
 
 # Must be the first Streamlit command
 st.set_page_config(
-    page_title="OmniRAG",
+    page_title="Personal RAG Assistant",
     page_icon="▣",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -137,7 +137,7 @@ st.markdown(
 )
 
 # ── MAIN LAYOUT ───────────────────────────────────────────────────────────────
-st.markdown('<p class="app-title">▣ OmniRAG</p>', unsafe_allow_html=True)
+st.markdown('<p class="app-title">▣ Personal RAG Assistant</p>', unsafe_allow_html=True)
 st.markdown(
     '<p class="app-subtitle">Local document intelligence. No cloud. No compromise.</p>',
     unsafe_allow_html=True,

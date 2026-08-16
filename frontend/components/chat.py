@@ -5,7 +5,7 @@ from utils.api_client import (
     query_rag,
 )
 
-_WELCOME = "Welcome to **OmniRAG**! Select a chat on the left or create a new one to get started."
+_WELCOME = "Welcome to **Personal RAG Assistant**! Select a chat on the left or create a new one to get started."
 _WINDOW = 4  # Number of recent messages to send to the LLM as history context
 
 

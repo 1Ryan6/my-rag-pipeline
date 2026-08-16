@@ -1,5 +1,8 @@
+import os
+
+from core.config import settings
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from services.agent import run_parallel_analysis
 from services.document import chunk_text, extract_text_from_pdf_bytes
@@ -101,6 +104,13 @@ async def upload_document(files: list[UploadFile] = File(...)):
                 continue
 
             add_documents(chunks, metadatas=[{"source": file.filename} for _ in chunks])
+
+            # Persist raw PDF file to disk for human-readable preview & download
+            os.makedirs(settings.RAW_DOCS_DIR, exist_ok=True)
+            raw_filepath = os.path.join(settings.RAW_DOCS_DIR, file.filename)
+            with open(raw_filepath, "wb") as f:  # noqa: ASYNC230
+                f.write(content)
+
             total_chunks += len(chunks)
             successes.append({"filename": file.filename, "chunks_added": len(chunks)})
         except Exception as e:
@@ -225,13 +235,85 @@ async def list_all_documents():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/documents/{filename}/content")
+async def get_document_content(filename: str):
+    """
+    Retrieves all indexed vector chunks for a specific document to enable UI previewing.
+    """
+    try:
+        chunks = get_all_documents_by_source(filename)
+        if not chunks:
+            raise HTTPException(
+                status_code=404, detail=f"Document '{filename}' not found."
+            )
+        return {"filename": filename, "chunks": chunks, "total_chunks": len(chunks)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/documents/{filename}/text")
+async def get_document_full_text(filename: str):
+    """
+    Retrieves the complete, human-readable extracted text of a document formatted for UI preview.
+    """
+    try:
+        raw_filepath = os.path.join(settings.RAW_DOCS_DIR, filename)
+        if os.path.exists(raw_filepath):
+            with open(raw_filepath, "rb") as f:  # noqa: ASYNC230
+                pdf_bytes = f.read()
+            full_text = extract_text_from_pdf_bytes(pdf_bytes)
+        else:
+            chunks = get_all_documents_by_source(filename)
+            if not chunks:
+                raise HTTPException(
+                    status_code=404, detail=f"Document '{filename}' not found."
+                )
+            full_text = "\n\n".join(chunks)
+
+        return {
+            "filename": filename,
+            "full_text": full_text,
+            "char_count": len(full_text),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/documents/{filename}/raw")
+async def download_raw_document(filename: str):
+    """
+    Serves the raw PDF file for inline viewing or download.
+    """
+    raw_filepath = os.path.join(settings.RAW_DOCS_DIR, filename)
+    if not os.path.exists(raw_filepath):
+        raise HTTPException(
+            status_code=404, detail=f"Raw document file '{filename}' not found on disk."
+        )
+    return FileResponse(
+        path=raw_filepath,
+        filename=filename,
+        media_type="application/pdf",
+    )
+
+
 @router.delete("/documents/{filename}", status_code=200)
 async def delete_document(filename: str):
     """
-    Deletes all vector chunks associated with the given source filename from the database.
+    Deletes all vector chunks associated with the given source filename from the database,
+    and removes the raw PDF file from disk.
     """
     try:
         count = delete_documents_by_source(filename)
+
+        # Remove raw PDF file if present
+        raw_filepath = os.path.join(settings.RAW_DOCS_DIR, filename)
+        if os.path.exists(raw_filepath):
+            os.remove(raw_filepath)
+
         if count == 0:
             raise HTTPException(
                 status_code=404, detail=f"Document '{filename}' not found."

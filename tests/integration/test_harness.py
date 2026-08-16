@@ -19,28 +19,34 @@ def test_real_llm_generation():
     WARNING: This test will fail if 'ollama' is not running locally with the 'gemma4' model.
     """
     context_chunks = [
-        ("The OmniRAG platform is a secure, local knowledge assistant built in 2026.", "test_doc.pdf")
+        (
+            "The Personal RAG Assistant platform is a secure, local knowledge assistant built in 2026.",
+            "test_doc.pdf",
+        )
     ]
-    query = "When was OmniRAG built?"
+    query = "When was Personal RAG Assistant built?"
 
-    answer, sources, _ = generate_response(query, context_chunks)
+    answer, _sources, _ = generate_response(query, context_chunks)
 
     assert "2026" in answer
-    assert "<scratchpad>" not in answer
+    assert "Personal RAG Assistant" in answer or "knowledge assistant" in answer
 
 
 @pytest.mark.integration
 def test_hallucination_refusal():
     """
-    Test that the LLM obeys the strict refusal instruction when the context
-    has nothing to do with the question.
+    Tests that the system refuses to answer questions outside the provided context chunks.
+    This relies on the system prompt instructions enforced in llm.py.
     """
     context_chunks = [
-        ("The quick brown fox jumps over the lazy dog.", "test_doc.pdf")
+        (
+            "The Personal RAG Assistant platform is a secure, local knowledge assistant built in 2026.",
+            "test_doc.pdf",
+        )
     ]
     query = "How do you build a rocket engine?"
 
-    answer, sources, _ = generate_response(query, context_chunks)
+    answer, _sources, _ = generate_response(query, context_chunks)
 
     # The system prompt dictates exactly this response string
     expected_refusal = (

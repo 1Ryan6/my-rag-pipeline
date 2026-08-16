@@ -44,3 +44,17 @@ def test_query_mocked(client, mock_ollama):
     assert data["answer"] == "This is a mocked LLM response."
     assert len(data["context"]) >= 1
     assert "Dummy context chunk" in data["context"]
+
+
+def test_get_document_content_mocked(client):
+    """Test retrieving document content chunks for UI previewing."""
+    from unittest.mock import patch
+
+    with patch("api.routes.get_all_documents_by_source") as mock_get_all:
+        mock_get_all.return_value = ["Chunk 1 text", "Chunk 2 text"]
+        response = client.get("/documents/test_doc.pdf/content")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["filename"] == "test_doc.pdf"
+        assert data["total_chunks"] == 2
+        assert data["chunks"] == ["Chunk 1 text", "Chunk 2 text"]

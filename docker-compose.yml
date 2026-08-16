@@ -1,0 +1,54 @@
+version: "3.8"
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # If you have an NVIDIA GPU on Linux, uncomment the deploy section below:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    restart: unless-stopped
+
+  backend:
+    build: .
+    container_name: rag-backend
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    working_dir: /app/backend
+    ports:
+      - "8000:8000"
+    environment:
+      # Tell the ollama python client to point to the ollama container
+      - OLLAMA_HOST=http://ollama:11434
+      - LLM_MODEL=${LLM_MODEL:-gemma4}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-nomic-embed-text}
+    volumes:
+      # Mount the local data folder so SQLite and LanceDB persist on the host
+      - ./backend/data:/app/backend/data
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  frontend:
+    build: .
+    container_name: rag-frontend
+    command: streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      # Tell the frontend API client to hit the backend container
+      - API_BASE=http://backend:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

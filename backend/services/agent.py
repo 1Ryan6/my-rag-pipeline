@@ -5,12 +5,22 @@ from core.config import settings
 from services.llm import clean_llm_response
 from services.vector_db import get_all_documents_by_source
 
+# Maximum number of sub-agent workers allowed to run concurrently.
+# Prevents GPU/CPU memory saturation when analyzing large documents.
+MAX_CONCURRENT_WORKERS = 3
+
+_semaphore = asyncio.Semaphore(MAX_CONCURRENT_WORKERS)
+_async_client = ollama.AsyncClient()
+
 
 async def _analyze_chunk_batch(
     batch_index: int, total_batches: int, prompt: str, text_batch: str
 ) -> str:
     """
     Worker task ('Map' phase): Analyzes a batch of document chunks independently.
+
+    Acquires the global semaphore before calling the LLM to ensure no more than
+    MAX_CONCURRENT_WORKERS inference requests are active at the same time.
     """
     messages = [
         {
@@ -27,16 +37,13 @@ async def _analyze_chunk_batch(
         },
     ]
 
-    # Run ollama call in a thread pool since client is synchronous
-    loop = asyncio.get_running_loop()
-    response = await loop.run_in_executor(
-        None,
-        lambda: ollama.chat(
+    async with _semaphore:
+        response = await _async_client.chat(
             model=settings.LLM_MODEL,
             messages=messages,
             options={"temperature": 0.0, "num_predict": 512},
-        ),
-    )
+        )
+
     raw = response["message"]["content"]
     return clean_llm_response(raw)
 
@@ -45,31 +52,33 @@ async def run_parallel_analysis(
     filename: str, prompt: str, batch_size: int = 4
 ) -> dict:
     """
-    Map-Reduce Orchestrator:
+    Fan-Out Map-Reduce Orchestrator:
     1. Fetches all text chunks for the given filename from LanceDB.
-    2. Batches chunks (e.g. 4 chunks per batch).
-    3. Runs parallel sub-agent analysis on each batch (Map phase using asyncio.gather).
-    4. Synthesizes all intermediate summaries into a final comprehensive analysis (Reduce phase).
+    2. Groups chunks into batches of `batch_size`.
+    3. Fans out all batch tasks simultaneously using asyncio.gather (Map phase),
+       throttled to MAX_CONCURRENT_WORKERS concurrent LLM calls via a Semaphore.
+    4. Synthesizes all intermediate summaries into a final report (Reduce phase).
     """
     chunks = get_all_documents_by_source(filename)
     if not chunks:
         raise ValueError(f"No document found in database with filename '{filename}'")
 
-    # If document is small enough to fit in a single batch, single-pass it
-    batches = []
-    for i in range(0, len(chunks), batch_size):
-        batches.append("\n\n".join(chunks[i : i + batch_size]))
-
+    batches = [
+        "\n\n".join(chunks[i : i + batch_size])
+        for i in range(0, len(chunks), batch_size)
+    ]
     total_batches = len(batches)
 
-    # MAP PHASE: Run sub-agent analysis in parallel across batches
+    # ── MAP PHASE ────────────────────────────────────────────────────────────
+    # Fan out all worker tasks at once. The semaphore throttles actual
+    # concurrent LLM calls to MAX_CONCURRENT_WORKERS regardless of total batch count.
     map_tasks = [
         _analyze_chunk_batch(idx, total_batches, prompt, batch_text)
         for idx, batch_text in enumerate(batches)
     ]
     intermediate_summaries = await asyncio.gather(*map_tasks)
 
-    # REDUCE PHASE: Synthesize intermediate summaries
+    # ── REDUCE PHASE ─────────────────────────────────────────────────────────
     if len(intermediate_summaries) == 1:
         final_analysis = intermediate_summaries[0]
     else:
@@ -77,14 +86,14 @@ async def run_parallel_analysis(
             f"Segment {i + 1}:\n{summary}"
             for i, summary in enumerate(intermediate_summaries)
         )
-        messages = [
+        reduce_messages = [
             {
                 "role": "system",
                 "content": (
                     "You are a lead synthesis agent. "
                     "You have been provided segment-by-segment analysis outputs from sub-agents. "
-                    "Synthesize these segment summaries into a single, cohesive, well-structured final document analysis report. "
-                    "Use clear headers, bullet points, and key takeaways."
+                    "Synthesize these segment summaries into a single, cohesive, well-structured "
+                    "final document analysis report. Use clear headers, bullet points, and key takeaways."
                 ),
             },
             {
@@ -93,14 +102,10 @@ async def run_parallel_analysis(
             },
         ]
 
-        loop = asyncio.get_running_loop()
-        reduce_response = await loop.run_in_executor(
-            None,
-            lambda: ollama.chat(
-                model=settings.LLM_MODEL,
-                messages=messages,
-                options={"temperature": 0.0, "num_predict": 1024},
-            ),
+        reduce_response = await _async_client.chat(
+            model=settings.LLM_MODEL,
+            messages=reduce_messages,
+            options={"temperature": 0.0, "num_predict": 1024},
         )
         final_analysis = clean_llm_response(reduce_response["message"]["content"])
 
@@ -109,4 +114,5 @@ async def run_parallel_analysis(
         "analysis": final_analysis,
         "total_chunks_analyzed": len(chunks),
         "parallel_batches_processed": total_batches,
+        "max_concurrent_workers": MAX_CONCURRENT_WORKERS,
     }

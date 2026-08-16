@@ -1,6 +1,8 @@
+import os
+
 import requests
 
-API_BASE = "http://localhost:8000"
+API_BASE = os.getenv("API_BASE", "http://localhost:8000")
 BASE_URL = API_BASE
 
 
@@ -22,10 +24,27 @@ def upload_pdfs(files):
 
 
 def list_documents() -> list[str]:
-    """Fetches the list of all indexed document filenames from the backend."""
-    response = requests.get(f"{API_BASE}/documents", timeout=10)
+    """Retrieves list of all indexed document filenames."""
+    url = f"{BASE_URL}/documents"
+    response = requests.get(url)
     response.raise_for_status()
     return response.json()
+
+
+def get_document_text(filename: str) -> dict:
+    """Retrieves full human-readable extracted text of a document for previewing."""
+    url = f"{BASE_URL}/documents/{filename}/text"
+    response = requests.get(url)
+    response.raise_for_status()
+    return response.json()
+
+
+def get_raw_document_bytes(filename: str) -> bytes:
+    """Fetches original PDF bytes for downloading/inline viewing."""
+    url = f"{BASE_URL}/documents/{filename}/raw"
+    response = requests.get(url)
+    response.raise_for_status()
+    return response.content
 
 
 def delete_document(filename: str) -> dict:

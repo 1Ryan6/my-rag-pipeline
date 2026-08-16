@@ -1,12 +1,16 @@
-import sys
 import os
-sys.path.insert(0, os.path.abspath('backend'))
+import sys
+
+sys.path.insert(0, os.path.abspath("backend"))
 
 from services.llm import generate_response
 
 context = [
-    ("This is a transcript. The student took 5 classes: Math, English, Science, History, Art.", "transcript.pdf"),
-    ("This is a final exam solution for Math 101. The answer is 42.", "exam.pdf")
+    (
+        "This is a transcript. The student took 5 classes: Math, English, Science, History, Art.",
+        "transcript.pdf",
+    ),
+    ("This is a final exam solution for Math 101. The answer is 42.", "exam.pdf"),
 ]
 
 ans, srcs = generate_response("How many classes have I taken so far?", context)

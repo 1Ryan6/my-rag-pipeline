@@ -1,6 +1,7 @@
-import sys
 import os
-sys.path.insert(0, os.path.abspath('backend'))
+import sys
+
+sys.path.insert(0, os.path.abspath("backend"))
 from services.llm import generate_response
 from services.vector_db import search_documents
 
