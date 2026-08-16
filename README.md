@@ -100,8 +100,6 @@ uv run pytest
 
 ## 🏗 Architecture & Codebase Guide
 
-If you are exploring the codebase or preparing for an interview, this section serves as a directory for the key architectural components and the design rationale behind them.
-
 ### Backend (`backend/`)
 *   [`backend/main.py`](file:///Users/home/ws/personal/rag_proj/backend/main.py): **Entry Point**. Wires up the FastAPI application and registers all routers (CORS, file uploads, chat, query).
 *   [`backend/core/config.py`](file:///Users/home/ws/personal/rag_proj/backend/core/config.py): **Configuration Management**. Centralizes environment variables, managing model selection, embedding models, and storage paths (e.g., LanceDB path, Raw Docs path).
@@ -119,5 +117,4 @@ If you are exploring the codebase or preparing for an interview, this section se
 *   [`frontend/components/uploader.py`](file:///Users/home/ws/personal/rag_proj/frontend/components/uploader.py): **Upload & Previews**. Orchestrates file uploads and implements base64 `iframe` visual PDF previews before they hit the vector database.
 *   [`frontend/components/chat.py`](file:///Users/home/ws/personal/rag_proj/frontend/components/chat.py) & [`chat_manager.py`](file:///Users/home/ws/personal/rag_proj/frontend/components/chat_manager.py): **Chat Interface**. Renders the interactive conversation and cleanly handles the UI states for sliding window contexts and dynamic source citations.
 
----
-*Built by [Your Name]*
+
