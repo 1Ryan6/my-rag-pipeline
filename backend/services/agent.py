@@ -7,7 +7,7 @@ from services.vector_db import get_all_documents_by_source
 
 # Maximum number of sub-agent workers allowed to run concurrently.
 # Prevents GPU/CPU memory saturation when analyzing large documents.
-MAX_CONCURRENT_WORKERS = 3
+MAX_CONCURRENT_WORKERS = 1
 
 _semaphore = asyncio.Semaphore(MAX_CONCURRENT_WORKERS)
 _async_client = ollama.AsyncClient()
@@ -41,22 +41,27 @@ async def _analyze_chunk_batch(
         response = await _async_client.chat(
             model=settings.LLM_MODEL,
             messages=messages,
-            options={"temperature": 0.0, "num_predict": 512},
+            options={"temperature": 0.0, "num_predict": 2048, "num_ctx": 8192},
         )
 
-    raw = response["message"]["content"]
+    msg = response["message"]
+    content = msg.get("content", "")
+    thinking = msg.get("thinking", "") or ""
+
+    # If content is empty because reasoning consumed tokens, fallback to thinking block
+    raw = content if content and content.strip() else thinking
     return clean_llm_response(raw)
 
 
-async def run_parallel_analysis(
+async def run_sequential_analysis(
     filename: str, prompt: str, batch_size: int = 4
 ) -> dict:
     """
-    Fan-Out Map-Reduce Orchestrator:
+    Sequential Map-Reduce Orchestrator:
     1. Fetches all text chunks for the given filename from LanceDB.
     2. Groups chunks into batches of `batch_size`.
-    3. Fans out all batch tasks simultaneously using asyncio.gather (Map phase),
-       throttled to MAX_CONCURRENT_WORKERS concurrent LLM calls via a Semaphore.
+    3. Processes batch tasks sequentially using asyncio.gather (Map phase),
+       throttled to MAX_CONCURRENT_WORKERS concurrent LLM call (1 at a time).
     4. Synthesizes all intermediate summaries into a final report (Reduce phase).
     """
     chunks = get_all_documents_by_source(filename)
@@ -70,8 +75,8 @@ async def run_parallel_analysis(
     total_batches = len(batches)
 
     # ── MAP PHASE ────────────────────────────────────────────────────────────
-    # Fan out all worker tasks at once. The semaphore throttles actual
-    # concurrent LLM calls to MAX_CONCURRENT_WORKERS regardless of total batch count.
+    # Process worker tasks sequentially. The semaphore throttles actual
+    # concurrent LLM calls to MAX_CONCURRENT_WORKERS (1).
     map_tasks = [
         _analyze_chunk_batch(idx, total_batches, prompt, batch_text)
         for idx, batch_text in enumerate(batches)
@@ -105,7 +110,7 @@ async def run_parallel_analysis(
         reduce_response = await _async_client.chat(
             model=settings.LLM_MODEL,
             messages=reduce_messages,
-            options={"temperature": 0.0, "num_predict": 1024},
+            options={"temperature": 0.0, "num_predict": 1024, "num_ctx": 8192},
         )
         final_analysis = clean_llm_response(reduce_response["message"]["content"])
 
@@ -113,6 +118,6 @@ async def run_parallel_analysis(
         "filename": filename,
         "analysis": final_analysis,
         "total_chunks_analyzed": len(chunks),
-        "parallel_batches_processed": total_batches,
+        "batches_processed": total_batches,
         "max_concurrent_workers": MAX_CONCURRENT_WORKERS,
     }

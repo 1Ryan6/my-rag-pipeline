@@ -4,7 +4,7 @@ from core.config import settings
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
-from services.agent import run_parallel_analysis
+from services.agent import run_sequential_analysis
 from services.document import chunk_text, extract_text_from_pdf_bytes
 from services.llm import analyze_document, classify_query_intent, generate_response
 from services.vector_db import (
@@ -63,9 +63,9 @@ class AnalyzeResponse(BaseModel):
         ...,
         description="The total number of chunks stitched together for this analysis.",
     )
-    parallel_batches_processed: int = Field(
+    batches_processed: int = Field(
         ...,
-        description="The total number of parallel batch workers processed.",
+        description="The total number of sequential batch workers processed.",
     )
 
 
@@ -205,18 +205,18 @@ async def query_knowledge_base(request: QueryRequest):
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_knowledge_base(request: AnalyzeRequest):
     """
-    Analyzes an entire document using a Map-Reduce parallel agent workflow.
+    Analyzes an entire document using a Map-Reduce sequential agent workflow.
 
-    Splits the document into chunk batches, spawns parallel sub-agents to analyze each segment,
+    Splits the document into chunk batches, processes sub-agents sequentially to analyze each segment,
     and synthesizes the results into a unified summary.
     """
     try:
-        result = await run_parallel_analysis(request.filename, request.prompt)
+        result = await run_sequential_analysis(request.filename, request.prompt)
         return AnalyzeResponse(
             filename=result["filename"],
             analysis=result["analysis"],
             total_chunks_analyzed=result["total_chunks_analyzed"],
-            parallel_batches_processed=result["parallel_batches_processed"],
+            batches_processed=result["batches_processed"],
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

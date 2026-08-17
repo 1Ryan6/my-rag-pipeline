@@ -122,7 +122,7 @@ def analyze_document(
     filename: str,
     prompt: str = "Summarize all main topics, concepts, and problem types covered in this document.",
 ) -> dict:
-    """Triggers the Map-Reduce parallel agent analysis for a document."""
+    """Triggers the Map-Reduce sequential agent analysis for a document."""
     url = f"{BASE_URL}/analyze"
     payload = {"filename": filename, "prompt": prompt}
     response = requests.post(url, json=payload, timeout=300)
