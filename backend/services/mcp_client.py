@@ -6,6 +6,7 @@ as a subprocess over stdio, discovers its tools, and proxies tool calls.
 
 Sandboxed directories are configured in Settings.MCP_ALLOWED_DIRS.
 """
+
 from __future__ import annotations
 
 import logging

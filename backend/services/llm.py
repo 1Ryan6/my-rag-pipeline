@@ -254,7 +254,9 @@ async def generate_response_with_mcp(
 
         msg = response["message"]
         tool_calls = (
-            msg.get("tool_calls") if isinstance(msg, dict) else getattr(msg, "tool_calls", None)
+            msg.get("tool_calls")
+            if isinstance(msg, dict)
+            else getattr(msg, "tool_calls", None)
         )
 
         if not tool_calls:
@@ -281,9 +283,13 @@ async def generate_response_with_mcp(
         msg.get("content", "") if isinstance(msg, dict) else getattr(msg, "content", "")
     )
     thinking = (
-        msg.get("thinking", "") if isinstance(msg, dict) else getattr(msg, "thinking", "")
+        msg.get("thinking", "")
+        if isinstance(msg, dict)
+        else getattr(msg, "thinking", "")
     )
-    raw_response = raw_content if raw_content and raw_content.strip() else (thinking or "")
+    raw_response = (
+        raw_content if raw_content and raw_content.strip() else (thinking or "")
+    )
     cleaned_response = clean_llm_response(raw_response)
 
     cited_sources = set(re.findall(r"\[Source:\s*(.+?)\]", cleaned_response))
@@ -304,7 +310,8 @@ async def generate_response_with_mcp(
         "load_duration_ms": response.get("load_duration", 0) / NANOSECONDS_TO_MS
         if response.get("load_duration")
         else 0,
-        "prompt_eval_duration_ms": response.get("prompt_eval_duration", 0) / NANOSECONDS_TO_MS
+        "prompt_eval_duration_ms": response.get("prompt_eval_duration", 0)
+        / NANOSECONDS_TO_MS
         if response.get("prompt_eval_duration")
         else 0,
         "eval_duration_ms": response.get("eval_duration", 0) / NANOSECONDS_TO_MS
