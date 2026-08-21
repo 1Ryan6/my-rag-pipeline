@@ -65,8 +65,9 @@ def classify_query_intent(query: str, available_files: list[str]) -> dict:
 # ── CONFIGURATION CONSTANTS ──────────────────────────────────────────────────
 DEFAULT_TEMPERATURE = 0.0
 DEFAULT_MAX_PREDICT_TOKENS = 8192
+DEFAULT_CONTEXT_WINDOW = 16384
 UNLIMITED_PREDICT_TOKENS = -1
-ANALYZE_CONTEXT_WINDOW = 8192
+ANALYZE_CONTEXT_WINDOW = 16384
 NANOSECONDS_TO_MS = 1e6
 
 
@@ -126,14 +127,27 @@ def generate_response(
         options={
             "temperature": DEFAULT_TEMPERATURE,
             "num_predict": DEFAULT_MAX_PREDICT_TOKENS,
+            "num_ctx": DEFAULT_CONTEXT_WINDOW,
         },
     )
 
-    raw_response = response["message"]["content"]
+    msg = response["message"]
+    raw_content = (
+        msg.get("content", "") if isinstance(msg, dict) else getattr(msg, "content", "")
+    )
+    thinking = (
+        msg.get("thinking", "")
+        if isinstance(msg, dict)
+        else getattr(msg, "thinking", "")
+    )
+    raw_response = (
+        raw_content if raw_content and raw_content.strip() else (thinking or "")
+    )
     cleaned_response = clean_llm_response(raw_response)
 
     # Extract only the sources actually cited by the LLM in its response
     cited_sources = set(re.findall(r"\[Source:\s*(.+?)\]", cleaned_response))
+    display_response = re.sub(r"\s*\[Source:\s*.+?\]", "", cleaned_response)
 
     prompt_tokens = response.get("prompt_eval_count", 0)
     eval_tokens = response.get("eval_count", 0)
@@ -160,7 +174,7 @@ def generate_response(
     }
 
     # If the model didn't cite anything, return no sources
-    return cleaned_response, sorted(cited_sources), debug_info
+    return display_response, sorted(cited_sources), debug_info
 
 
 def analyze_document(prompt: str, context: str) -> tuple[str, dict]:
@@ -211,4 +225,18 @@ def analyze_document(prompt: str, context: str) -> tuple[str, dict]:
         else 0,
     }
 
-    return response["message"]["content"], debug_info
+    msg = response["message"]
+    raw_content = (
+        msg.get("content", "") if isinstance(msg, dict) else getattr(msg, "content", "")
+    )
+    thinking = (
+        msg.get("thinking", "")
+        if isinstance(msg, dict)
+        else getattr(msg, "thinking", "")
+    )
+    raw_response = (
+        raw_content if raw_content and raw_content.strip() else (thinking or "")
+    )
+    cleaned_analysis = clean_llm_response(raw_response)
+
+    return cleaned_analysis, debug_info

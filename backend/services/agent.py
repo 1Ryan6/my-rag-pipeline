@@ -7,7 +7,7 @@ from services.vector_db import get_all_documents_by_source
 
 # Maximum number of sub-agent workers allowed to run concurrently.
 # Prevents GPU/CPU memory saturation when analyzing large documents.
-MAX_CONCURRENT_WORKERS = 1
+MAX_CONCURRENT_WORKERS = 2
 
 _semaphore = asyncio.Semaphore(MAX_CONCURRENT_WORKERS)
 _async_client = ollama.AsyncClient()

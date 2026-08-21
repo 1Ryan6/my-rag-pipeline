@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from services.agent import run_sequential_analysis
 from services.document import chunk_text, extract_text_from_pdf_bytes
-from services.llm import analyze_document, classify_query_intent, generate_response
+from services.llm import classify_query_intent, generate_response
 from services.vector_db import (
     add_documents,
     delete_documents_by_source,
@@ -174,13 +174,15 @@ async def query_knowledge_base(request: QueryRequest):
                     detail=f"Document '{target_filename}' not found in the database.",
                 )
 
-            context_str = "\n\n".join(chunks)
-            analysis, debug_info = analyze_document(request.query, context_str)
-            debug_info["routing_mode"] = "analyze"
-            debug_info["target_filename"] = target_filename
-            debug_info["total_chunks_analyzed"] = len(chunks)
+            result = await run_sequential_analysis(target_filename, request.query)
+            debug_info = {
+                "routing_mode": "analyze",
+                "target_filename": target_filename,
+                "total_chunks_analyzed": result["total_chunks_analyzed"],
+                "batches_processed": result["batches_processed"],
+            }
             return QueryResponse(
-                answer=analysis,
+                answer=result["analysis"],
                 sources=[target_filename],
                 context=chunks,
                 debug_info=debug_info,

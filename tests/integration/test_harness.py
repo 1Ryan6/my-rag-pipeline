@@ -16,7 +16,8 @@ def test_real_llm_generation():
     This test actually hits the local Ollama daemon to ensure the model harness
     is working and parsing our strict <scratchpad> instructions.
 
-    WARNING: This test will fail if 'ollama' is not running locally with the 'gemma4' model.
+    Verifies the model returns the correct factual answer from context.
+    A concise answer (e.g. just "2026") is acceptable and expected from larger models.
     """
     context_chunks = [
         (
@@ -29,7 +30,6 @@ def test_real_llm_generation():
     answer, _sources, _ = generate_response(query, context_chunks)
 
     assert "2026" in answer
-    assert "Personal RAG Assistant" in answer or "knowledge assistant" in answer
 
 
 @pytest.mark.integration

@@ -7,7 +7,7 @@ class Settings:
     LANCEDB_DIR: str = os.path.join(BASE_DIR, "data", "lancedb")
     RAW_DOCS_DIR: str = os.path.join(BASE_DIR, "data", "raw_docs")
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "nomic-embed-text")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "gemma4")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "gemma2:27b")
     CHUNK_SIZE: int = 500
     CHUNK_OVERLAP: int = 100
 
