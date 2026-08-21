@@ -124,14 +124,14 @@ def render_chat():
 
                         st.write("**Latency Metrics:**")
                         st.write(
-                            f"- Total: {debug_info.get('total_duration_ms'):.2f} ms"
+                            f"- Total: {debug_info.get('total_duration_ms', 0):.2f} ms"
                         )
-                        st.write(f"- Load: {debug_info.get('load_duration_ms'):.2f} ms")
+                        st.write(f"- Load: {debug_info.get('load_duration_ms', 0):.2f} ms")
                         st.write(
-                            f"- Prompt Eval: {debug_info.get('prompt_eval_duration_ms'):.2f} ms"
+                            f"- Prompt Eval: {debug_info.get('prompt_eval_duration_ms', 0):.2f} ms"
                         )
                         st.write(
-                            f"- Token Generation: {debug_info.get('eval_duration_ms'):.2f} ms"
+                            f"- Token Generation: {debug_info.get('eval_duration_ms', 0):.2f} ms"
                         )
 
                         st.write(f"**Chunks Retrieved:** {len(context)}")

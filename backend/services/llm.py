@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 
@@ -174,6 +175,144 @@ def generate_response(
     }
 
     # If the model didn't cite anything, return no sources
+    return display_response, sorted(cited_sources), debug_info
+
+
+_async_ollama = ollama.AsyncClient()
+
+MAX_TOOL_ROUNDS = 5  # guard against infinite tool-call loops
+
+
+async def generate_response_with_mcp(
+    query: str,
+    context_chunks: list[tuple[str, str]],
+) -> tuple[str, list[str], dict]:
+    """
+    Async variant of generate_response that injects FileSystem MCP tools.
+
+    If the MCP client is not running (e.g. during unit tests), falls back
+    transparently to the plain synchronous generate_response path.
+
+    Tool-call loop:
+        1. Send the user prompt + RAG context to Ollama with MCP tools attached.
+        2. If the model returns a tool_call (e.g. read_file), execute it via
+           the MCP client and append the result as a "tool" role message.
+        3. Re-prompt Ollama with the enriched history until it returns a plain
+           text answer or MAX_TOOL_ROUNDS is exhausted.
+    """
+    # Lazy import to avoid circular dependency at module load time
+    from services.mcp_client import mcp_client
+
+    if mcp_client is None:
+        # MCP not available — fall back to synchronous RAG-only path
+        return await asyncio.get_event_loop().run_in_executor(
+            None, generate_response, query, context_chunks
+        )
+
+    tools = await mcp_client.get_tools()
+
+    tagged_context = "\n\n".join(
+        f"[Source: {source}]\n{text}" for text, source in context_chunks
+    )
+
+    messages: list[dict] = [
+        {
+            "role": "system",
+            "content": (
+                "You are a strict and analytical document retrieval assistant. "
+                "You must base your answers SOLELY on the provided Context. "
+                "You are STRICTLY FORBIDDEN from using outside knowledge to deduce or invent concepts. "
+                "Each context chunk is prefixed with [Source: filename]. "
+                "You MUST cite your claims inline using the exact format [Source: filename]. "
+                "If the Context is completely irrelevant to the prompt AND you cannot use "
+                "an available file tool to find the answer, output exactly: "
+                "'The provided document does not contain the answer to this question.'\n\n"
+                "CRITICAL INSTRUCTION: Before providing your final answer, you MUST write out your "
+                "step-by-step reasoning inside <scratchpad>...</scratchpad> tags. Keep this reasoning "
+                "extremely brief and concise to conserve processing time. "
+                "Only output your final answer outside of the tags."
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"Context:\n{tagged_context}\n\nQuestion: {query}",
+        },
+    ]
+
+    response = None
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = await _async_ollama.chat(
+            model=settings.LLM_MODEL,
+            messages=messages,
+            tools=tools,
+            options={
+                "temperature": DEFAULT_TEMPERATURE,
+                "num_predict": DEFAULT_MAX_PREDICT_TOKENS,
+                "num_ctx": DEFAULT_CONTEXT_WINDOW,
+            },
+        )
+
+        msg = response["message"]
+        tool_calls = (
+            msg.get("tool_calls") if isinstance(msg, dict) else getattr(msg, "tool_calls", None)
+        )
+
+        if not tool_calls:
+            # Model returned a plain text answer — exit the loop
+            break
+
+        # Append the assistant's tool-call message to history
+        messages.append({"role": "assistant", "content": "", "tool_calls": tool_calls})
+
+        # Execute each requested tool and append results
+        for tc in tool_calls:
+            fn = tc["function"] if isinstance(tc, dict) else tc.function
+            tool_name = fn["name"] if isinstance(fn, dict) else fn.name
+            tool_args = fn["arguments"] if isinstance(fn, dict) else fn.arguments
+            if isinstance(tool_args, str):
+                tool_args = json.loads(tool_args)
+
+            tool_result = await mcp_client.call_tool(tool_name, tool_args)
+            messages.append({"role": "tool", "content": tool_result})
+
+    # Extract final text from last response
+    msg = response["message"]
+    raw_content = (
+        msg.get("content", "") if isinstance(msg, dict) else getattr(msg, "content", "")
+    )
+    thinking = (
+        msg.get("thinking", "") if isinstance(msg, dict) else getattr(msg, "thinking", "")
+    )
+    raw_response = raw_content if raw_content and raw_content.strip() else (thinking or "")
+    cleaned_response = clean_llm_response(raw_response)
+
+    cited_sources = set(re.findall(r"\[Source:\s*(.+?)\]", cleaned_response))
+    display_response = re.sub(r"\s*\[Source:\s*.+?\]", "", cleaned_response)
+
+    prompt_tokens = response.get("prompt_eval_count", 0)
+    eval_tokens = response.get("eval_count", 0)
+
+    debug_info = {
+        "max_tokens_allowed": DEFAULT_MAX_PREDICT_TOKENS,
+        "prompt_eval_count": prompt_tokens,
+        "eval_count": eval_tokens,
+        "total_tokens_used": prompt_tokens + eval_tokens,
+        "done_reason": response.get("done_reason", "unknown"),
+        "total_duration_ms": response.get("total_duration", 0) / NANOSECONDS_TO_MS
+        if response.get("total_duration")
+        else 0,
+        "load_duration_ms": response.get("load_duration", 0) / NANOSECONDS_TO_MS
+        if response.get("load_duration")
+        else 0,
+        "prompt_eval_duration_ms": response.get("prompt_eval_duration", 0) / NANOSECONDS_TO_MS
+        if response.get("prompt_eval_duration")
+        else 0,
+        "eval_duration_ms": response.get("eval_duration", 0) / NANOSECONDS_TO_MS
+        if response.get("eval_duration")
+        else 0,
+        "mcp_tool_rounds": len([m for m in messages if m.get("role") == "tool"]),
+    }
+
     return display_response, sorted(cited_sources), debug_info
 
 
